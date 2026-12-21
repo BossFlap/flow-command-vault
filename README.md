@@ -10,7 +10,7 @@ Press your hotkey, type a keyword, and instantly find and copy commands for Cisc
 - **Full-text search** — FTS5 searches title, command, description, and tags simultaneously
 - **Favorites** — star frequently used commands, they appear first when the query is empty
 - **Template variables** — commands like `show interfaces {iface}` prompt for values before copying
-- **Copy on Enter** — command lands in clipboard immediately
+- **Quick copy** — Enter, Ctrl+C or a single line, all from the keyboard
 - **GUI Manager** — built-in editor to add, edit, duplicate and delete commands (`cv :manage`)
 - **Context menu** — toggle favorite, copy, open vault folder
 - **SQLite backend** — fully editable database, version-controllable, no cloud dependency
@@ -19,7 +19,7 @@ Press your hotkey, type a keyword, and instantly find and copy commands for Cisc
 ## Requirements
 
 - [Flow Launcher](https://www.flowlauncher.com/) 1.17+
-- Python 3.10+ — install via:
+- Python 3.10+ with tkinter — Flow Launcher's built-in Python does not include it, so the GUI manager and template prompts need a full install, selected in Flow Launcher's settings:
   ```
   winget install Python.Python.3.12 --source winget
   ```
@@ -28,7 +28,7 @@ Press your hotkey, type a keyword, and instantly find and copy commands for Cisc
 
 ### From GitHub Release (recommended)
 
-1. Download `CommandVault-1.1.1.zip` from [Releases](https://github.com/BossFlap/flow-command-vault/releases)
+1. Download `CommandVault-1.2.0.zip` from [Releases](https://github.com/BossFlap/flow-command-vault/releases)
 2. Extract the folder to `%APPDATA%\FlowLauncher\Plugins\`
 3. Restart Flow Launcher
 4. Type `cv :init` in Flow Launcher and press **Enter** to create the database and load all built-in commands
@@ -39,13 +39,19 @@ Press your hotkey, type a keyword, and instantly find and copy commands for Cisc
 git clone https://github.com/BossFlap/flow-command-vault
 cd flow-command-vault
 
-xcopy /E /I . "%APPDATA%\FlowLauncher\Plugins\CommandVault-1.1.1"
-cd "%APPDATA%\FlowLauncher\Plugins\CommandVault-1.1.1"
+xcopy /E /I . "%APPDATA%\FlowLauncher\Plugins\CommandVault-1.2.0"
+cd "%APPDATA%\FlowLauncher\Plugins\CommandVault-1.2.0"
 
 pip install -r requirements.txt
 ```
 
 Then restart Flow Launcher and type `cv :init` to initialize the database.
+
+### Updating from 1.1.2 or earlier
+
+Older versions stored your commands inside the plugin folder, which Flow Launcher deletes when it updates a plugin. **Before updating, open `cv :manage` and use Export**, then run `cv :init` and Import afterwards (the import adds to the built-in commands, so delete duplicates or export only your own).
+
+From 1.2.0 on, `vault.db` lives in `%APPDATA%\FlowLauncher\Settings\Plugins\Command Vault\` and survives updates.
 
 ## Usage
 
@@ -60,8 +66,24 @@ Then restart Flow Launcher and type `cv :init` to initialize the database.
 | `cv ansible check` | Ansible dry-run commands |
 | `cv :manage` | Open the GUI manager |
 
-**Enter** → copies command to clipboard
-**Ctrl+O** → context menu (favorite, copy, open folder)
+Every word must match, so more words narrow the search.
+
+| Key | Action |
+|-----|--------|
+| `Enter` | Copy the command, asking for template values first |
+| `Ctrl+C` | Copy the command as is, without asking |
+| `→` or `Shift+Enter` | More actions: copy a single line, copy without filling in, favorite, edit |
+| `F1` | Preview the full command, description and tags |
+
+### Open it with one hotkey
+
+To jump straight into your vault from anywhere, like 1Password's Quick Access:
+
+1. Open Flow Launcher **Settings → Hotkey → Custom Query Hotkeys** and add one
+2. Pick a hotkey, for example `Ctrl+Alt+V`
+3. Enter `cv ` as the query (with the space at the end)
+
+Then: hotkey, type a few letters, `Enter`.
 
 ### Template variables
 
@@ -73,27 +95,36 @@ show interfaces {iface}
 → copies:  show interfaces Gi1/0/1
 ```
 
+Press **Esc** to cancel without copying. `%{name}` and `${name}` are left alone, so curl formats and shell variables work.
+
 ### GUI Manager
 
 Type `cv :manage` in Flow Launcher to open the built-in editor:
 
-- Add, edit, duplicate and delete commands
-- Search and filter by category
-- Toggle favorites
-- Keyboard shortcuts: `Ctrl+N` add, `Enter` edit, `Del` delete
+- Search as you type, move with the arrow keys, press `Enter` to copy
+- Add, edit, duplicate, delete and favorite commands
+- Import and export as JSON
+
+| Key | Action |
+|-----|--------|
+| `Enter` or double-click | Copy, asking for template values first |
+| `Ctrl+C` | Copy as is |
+| `Ctrl+N` / `Ctrl+E` / `Ctrl+D` | New / edit / duplicate |
+| `Del` | Delete (when the list has focus) |
+| `Ctrl+F` / `Esc` | Jump to search / clear it |
 
 ## Built-in categories
 
 | Category | Subcategories | Commands |
 |----------|---------------|----------|
-| Cisco | VLAN, MAC, ARP, Interfaces, Routing, STP, Port-Channel, ACL, NAT, System | 60+ |
-| Linux | Disk, Network, System, Files, SSH | 40+ |
-| Proxmox | VM, Container, Storage, Cluster, Backup | 30+ |
-| Ansible | Playbook, Ad-hoc, Inventory, Galaxy, Vault | 25+ |
+| Cisco | VLAN, MAC, ARP, Interfaces, Routing, STP, Port-Channel, ACL, NAT, System | 58 |
+| Linux | Disk, Network, System, Files, SSH | 43 |
+| Proxmox | VM, Container, Storage, Cluster, Backup | 33 |
+| Ansible | Playbook, Ad-hoc, Inventory, Galaxy, Vault | 22 |
 
 ## Adding your own commands
 
-Use the built-in GUI (`cv :manage`) or edit `vault.db` directly with [DB Browser for SQLite](https://sqlitebrowser.org/).
+Use the built-in GUI (`cv :manage`) or edit `vault.db` directly (context menu → Open vault folder) with [DB Browser for SQLite](https://sqlitebrowser.org/).
 
 | Column | Type | Description |
 |--------|------|-------------|
@@ -105,7 +136,7 @@ Use the built-in GUI (`cv :manage`) or edit `vault.db` directly with [DB Browser
 | `tags` | TEXT | Comma-separated keywords |
 | `is_favorite` | INTEGER | 1 = appears first on empty query |
 
-To reset the database to built-in defaults:
+To reset the database to built-in defaults (deletes your own commands):
 
 ```bash
 python db_init.py --reset

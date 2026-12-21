@@ -14,14 +14,26 @@ jobs:
 
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Extract version
         id: version
         run: echo "version=${GITHUB_REF_NAME#v}" >> $GITHUB_OUTPUT
 
+      - name: Check that plugin.json matches the tag
+        run: |
+          python3 - "${{ steps.version.outputs.version }}" <<'EOF'
+          import json, sys
+          found = json.load(open("plugin.json", encoding="utf-8-sig"))["Version"]
+          if found != sys.argv[1]:
+              sys.exit(f"plugin.json says {found}, but the tag is {sys.argv[1]}")
+          EOF
+
       - name: Install dependencies into lib/
-        run: pip install -r requirements.txt --target lib --quiet
+        run: pip install -r requirements.txt --target lib --no-compile --quiet
+
+      - name: Run tests
+        run: PYTHONPATH=lib python3 -B -m unittest discover -s tests -v
 
       - name: Build plugin ZIP
         run: |
@@ -34,6 +46,8 @@ jobs:
             manager.py \
             template_dialog.py \
             db_init.py \
+            vault_paths.py \
+            theme.py \
             requirements.txt \
             README.md \
             LICENSE \
@@ -44,7 +58,7 @@ jobs:
           echo "Built: $ZIPNAME ($(du -sh $ZIPNAME | cut -f1))"
 
       - name: Create GitHub Release
-        uses: softprops/action-gh-release@v2
+        uses: softprops/action-gh-release@v3
         with:
           name: "Command Vault v${{ steps.version.outputs.version }}"
           tag_name: ${{ github.ref_name }}
