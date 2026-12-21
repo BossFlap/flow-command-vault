@@ -20,18 +20,22 @@ _lib = os.path.join(os.path.dirname(os.path.abspath(__file__)), "lib")
 if _lib not in sys.path:
     sys.path.insert(0, _lib)
 
-from flowlauncher import FlowLauncher  # type: ignore
+from flowlauncher import FlowLauncher, FlowLauncherAPI  # type: ignore
+
+from vault_paths import DATA_DIR, DB_PATH, PLUGIN_DIR, migrate_legacy_db
 
 # ---------------------------------------------------------------------------
 # Constants
 # ---------------------------------------------------------------------------
-PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
-DB_PATH = os.path.join(PLUGIN_DIR, "vault.db")
 ICON = "Images/icon.png"
 ICON_STAR = "Images/icon_star.png"
 ICON_TEMPLATE = "Images/icon_template.png"
 
-VAR_PATTERN = re.compile(r"\{([a-zA-Z0-9_]+)\}")
+# Not preceded by % or $, so curl's %{http_code} and shell ${VAR} stay literal.
+VAR_PATTERN = re.compile(r"(?<![%$])\{([a-zA-Z0-9_]+)\}")
+
+# Exit code template_dialog.py uses when the user cancels.
+DIALOG_CANCELLED = 10
 
 CATEGORY_PREFIX = {
     "Cisco":   "[C]",
@@ -60,7 +64,7 @@ def _icon(row) -> str:
 
 def _db_ready() -> bool:
     """Return True if the vault database exists and the commands table is accessible."""
-    if not os.path.exists(DB_PATH):
+    if not os.path.exists(DB_PATH) and not migrate_legacy_db():
         return False
     try:
         with _db() as con:
@@ -120,8 +124,10 @@ def _parse_query(raw: str) -> tuple[str, dict]:
 
 
 def _search(query: str) -> list:
+    """Every word must match (as a word prefix via FTS, else as a substring)."""
     raw = (query or "").strip()
     plain, filters = _parse_query(raw)
+    words = plain.split()
 
     with _db() as con:
         conditions: list[str] = []
@@ -141,18 +147,17 @@ def _search(query: str) -> list:
             params.append(f"%{tag}%")
 
         # ── Plain text search ─────────────────────────────────────────────
-        if plain:
+        if words:
             if _fts_ok(con) and not filters:
                 # FTS5 only when no operator filters (avoids JOIN complexity)
-                fts_q = " OR ".join(f'"{t}"' for t in plain.split() if t)
+                fts_q = " AND ".join('"' + w.replace('"', '""') + '"*' for w in words)
                 try:
                     rows = con.execute(
                         "SELECT c.* FROM commands_fts f "
                         "JOIN commands c ON c.id = f.rowid "
                         "WHERE commands_fts MATCH ? "
-                        + (("AND " + " AND ".join(conditions)) if conditions else "")
-                        + " ORDER BY c.is_favorite DESC, rank LIMIT 50",
-                        [fts_q] + params,
+                        "ORDER BY c.is_favorite DESC, rank LIMIT 50",
+                        [fts_q],
                     ).fetchall()
                     if rows:
                         return rows
@@ -160,13 +165,13 @@ def _search(query: str) -> list:
                     pass
 
             # LIKE fallback
-            like = f"%{plain}%"
             text_cond = (
                 "(title LIKE ? OR command LIKE ? OR description LIKE ? "
                 " OR tags LIKE ? OR category LIKE ? OR subcategory LIKE ?)"
             )
-            conditions.append(text_cond)
-            params += [like, like, like, like, like, like]
+            for w in words:
+                conditions.append(text_cond)
+                params += [f"%{w}%"] * 6
 
         # ── Build final query ─────────────────────────────────────────────
         where = ("WHERE " + " AND ".join(conditions)) if conditions else ""
@@ -213,12 +218,29 @@ def _set_clipboard(text: str) -> None:
     p.communicate(text.encode("utf-16-le"))
 
 
-def _expand_template(command: str, title: str) -> str:
-    """Show a proper tkinter dialog to fill in {variable} placeholders."""
-    if not VAR_PATTERN.search(command):
-        return command
+def _notify(title: str, subtitle: str) -> None:
+    FlowLauncherAPI.show_msg(title, subtitle, os.path.join(PLUGIN_DIR, ICON))
 
-    import sys
+
+def _tkinter_available() -> bool:
+    """Flow Launcher's own embedded Python ships without tkinter."""
+    try:
+        import tkinter  # noqa: F401
+        return True
+    except ImportError:
+        return False
+
+
+def _expand_template(command: str, title: str) -> tuple[str | None, bool]:
+    """
+    Show a tkinter dialog to fill in {variable} placeholders.
+
+    Returns (command, filled). command is None if the user cancelled; filled is
+    False if the dialog could not be shown and the command is returned as is.
+    """
+    if not VAR_PATTERN.search(command):
+        return command, True
+
     import json as _json
 
     dialog = os.path.join(PLUGIN_DIR, "template_dialog.py")
@@ -227,14 +249,19 @@ def _expand_template(command: str, title: str) -> str:
     try:
         result = subprocess.run(
             [sys.executable, dialog, payload],
-            capture_output=True, text=True, timeout=120,
+            capture_output=True, encoding="utf-8", timeout=120,
+            env={**os.environ, "PYTHONIOENCODING": "utf-8"},
         )
-        if result.returncode == 0 and result.stdout:
-            return result.stdout
-    except (subprocess.TimeoutExpired, FileNotFoundError):
-        pass
+    except subprocess.TimeoutExpired:
+        return None, False  # left open too long: treat as cancelled
+    except OSError:
+        return command, False
 
-    return command  # fallback: return unchanged if dialog was cancelled
+    if result.returncode == 0 and result.stdout:
+        return result.stdout, True
+    if result.returncode == DIALOG_CANCELLED:
+        return None, False
+    return command, False
 
 
 def _toggle_favorite(cmd_id: int) -> None:
@@ -392,13 +419,13 @@ class CommandVault(FlowLauncher):
                 "IcoPath": ICON,
                 "JsonRPCAction": {
                     "method": "open_manager",
-                    "parameters": [],
+                    "parameters": [cmd_id],
                     "dontHideAfterAction": True,
                 },
             },
             {
                 "Title": "\ud83d\udcc2  Open vault folder",
-                "SubTitle": PLUGIN_DIR,
+                "SubTitle": DATA_DIR,
                 "IcoPath": ICON,
                 "JsonRPCAction": {
                     "method": "open_vault_folder",
@@ -417,45 +444,41 @@ class CommandVault(FlowLauncher):
             ).fetchone()
         if not row:
             return
-        cmd = _expand_template(row["command"], title)
+        cmd, filled = _expand_template(row["command"], title)
+        if cmd is None:
+            return
         _set_clipboard(cmd)
         short = cmd if len(cmd) <= 60 else cmd[:57] + "\u2026"
-        try:
-            self.show_msg("\u2713  Copied!", short, ICON)
-        except Exception:
-            pass
+        _notify("\u2713  Copied!" if filled else "Copied with {variables} not filled in", short)
 
     def toggle_favorite(self, cmd_id: int) -> None:
         _toggle_favorite(cmd_id)
 
     def open_vault_folder(self) -> None:
-        subprocess.Popen(["explorer", PLUGIN_DIR])
+        subprocess.Popen(["explorer", DATA_DIR])
 
-    def open_manager(self) -> None:
-        import sys
+    def open_manager(self, cmd_id: int | None = None) -> None:
+        if not _tkinter_available():
+            _notify(
+                "Manager needs a full Python install",
+                "Install Python from python.org or winget, then select it in Flow Launcher's settings.",
+            )
+            return
         manager = os.path.join(PLUGIN_DIR, "manager.py")
+        args = ["--edit", str(cmd_id)] if cmd_id else []
         subprocess.Popen(
-            [sys.executable, manager],
+            [sys.executable, manager, *args],
             creationflags=subprocess.DETACHED_PROCESS,
         )
 
     def run_init(self) -> None:
         import db_init as _db_init
         try:
-            _db_init.init_db(drop_existing=False)
-            try:
-                self.show_msg(
-                    "\u2713  Vault ready!",
-                    "Database created with 150+ built-in commands. Start typing to search.",
-                    ICON,
-                )
-            except Exception:
-                pass
+            count = _db_init.init_db(drop_existing=False)
         except Exception as e:
-            try:
-                self.show_msg("\u2717  Init failed", str(e), ICON)
-            except Exception:
-                pass
+            _notify("\u2717  Init failed", str(e))
+            return
+        _notify("\u2713  Vault ready!", f"{count} commands loaded. Start typing to search.")
 
     def noop(self) -> None:
         pass

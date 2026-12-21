@@ -19,7 +19,7 @@ Press your hotkey, type a keyword, and instantly find and copy commands for Cisc
 ## Requirements
 
 - [Flow Launcher](https://www.flowlauncher.com/) 1.17+
-- Python 3.10+ — install via:
+- Python 3.10+ with tkinter — Flow Launcher's built-in Python does not include it, so the GUI manager and template prompts need a full install, selected in Flow Launcher's settings:
   ```
   winget install Python.Python.3.12 --source winget
   ```
@@ -28,7 +28,7 @@ Press your hotkey, type a keyword, and instantly find and copy commands for Cisc
 
 ### From GitHub Release (recommended)
 
-1. Download `CommandVault-1.1.1.zip` from [Releases](https://github.com/BossFlap/flow-command-vault/releases)
+1. Download `CommandVault-1.1.3.zip` from [Releases](https://github.com/BossFlap/flow-command-vault/releases)
 2. Extract the folder to `%APPDATA%\FlowLauncher\Plugins\`
 3. Restart Flow Launcher
 4. Type `cv :init` in Flow Launcher and press **Enter** to create the database and load all built-in commands
@@ -39,13 +39,19 @@ Press your hotkey, type a keyword, and instantly find and copy commands for Cisc
 git clone https://github.com/BossFlap/flow-command-vault
 cd flow-command-vault
 
-xcopy /E /I . "%APPDATA%\FlowLauncher\Plugins\CommandVault-1.1.1"
-cd "%APPDATA%\FlowLauncher\Plugins\CommandVault-1.1.1"
+xcopy /E /I . "%APPDATA%\FlowLauncher\Plugins\CommandVault-1.1.3"
+cd "%APPDATA%\FlowLauncher\Plugins\CommandVault-1.1.3"
 
 pip install -r requirements.txt
 ```
 
 Then restart Flow Launcher and type `cv :init` to initialize the database.
+
+### Updating from 1.1.2 or earlier
+
+Older versions stored your commands inside the plugin folder, which Flow Launcher deletes when it updates a plugin. **Before updating, open `cv :manage` and use Export**, then run `cv :init` and Import afterwards (the import adds to the built-in commands, so delete duplicates or export only your own).
+
+From 1.1.3 on, `vault.db` lives in `%APPDATA%\FlowLauncher\Settings\Plugins\Command Vault\` and survives updates.
 
 ## Usage
 
@@ -60,6 +66,8 @@ Then restart Flow Launcher and type `cv :init` to initialize the database.
 | `cv ansible check` | Ansible dry-run commands |
 | `cv :manage` | Open the GUI manager |
 
+Every word must match, so more words narrow the search.
+
 **Enter** → copies command to clipboard
 **Ctrl+O** → context menu (favorite, copy, open folder)
 
@@ -72,6 +80,8 @@ show interfaces {iface}
 → prompts: "Value for iface"
 → copies:  show interfaces Gi1/0/1
 ```
+
+Press **Esc** to cancel without copying. `%{name}` and `${name}` are left alone, so curl formats and shell variables work.
 
 ### GUI Manager
 
@@ -86,14 +96,14 @@ Type `cv :manage` in Flow Launcher to open the built-in editor:
 
 | Category | Subcategories | Commands |
 |----------|---------------|----------|
-| Cisco | VLAN, MAC, ARP, Interfaces, Routing, STP, Port-Channel, ACL, NAT, System | 60+ |
-| Linux | Disk, Network, System, Files, SSH | 40+ |
-| Proxmox | VM, Container, Storage, Cluster, Backup | 30+ |
-| Ansible | Playbook, Ad-hoc, Inventory, Galaxy, Vault | 25+ |
+| Cisco | VLAN, MAC, ARP, Interfaces, Routing, STP, Port-Channel, ACL, NAT, System | 58 |
+| Linux | Disk, Network, System, Files, SSH | 43 |
+| Proxmox | VM, Container, Storage, Cluster, Backup | 33 |
+| Ansible | Playbook, Ad-hoc, Inventory, Galaxy, Vault | 22 |
 
 ## Adding your own commands
 
-Use the built-in GUI (`cv :manage`) or edit `vault.db` directly with [DB Browser for SQLite](https://sqlitebrowser.org/).
+Use the built-in GUI (`cv :manage`) or edit `vault.db` directly (context menu → Open vault folder) with [DB Browser for SQLite](https://sqlitebrowser.org/).
 
 | Column | Type | Description |
 |--------|------|-------------|
@@ -105,7 +115,7 @@ Use the built-in GUI (`cv :manage`) or edit `vault.db` directly with [DB Browser
 | `tags` | TEXT | Comma-separated keywords |
 | `is_favorite` | INTEGER | 1 = appears first on empty query |
 
-To reset the database to built-in defaults:
+To reset the database to built-in defaults (deletes your own commands):
 
 ```bash
 python db_init.py --reset

@@ -4,7 +4,7 @@ Run this once (or to reset to defaults):
 
     python db_init.py
 
-It creates vault.db in the same directory with:
+It creates vault.db (location: see vault_paths.py) with:
   - Full schema (FTS5 index + triggers)
   - Starter library: Cisco, Linux, Proxmox, Ansible
 """
@@ -12,7 +12,7 @@ It creates vault.db in the same directory with:
 import os
 import sqlite3
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vault.db")
+from vault_paths import DB_PATH
 
 
 SCHEMA = """
@@ -421,29 +421,35 @@ SEED_DATA = [
 ]
 
 
-def init_db(drop_existing: bool = False) -> None:
-    if drop_existing and os.path.exists(DB_PATH):
-        os.remove(DB_PATH)
-        print(f"Removed existing DB: {DB_PATH}")
+def init_db(drop_existing: bool = False) -> int:
+    """
+    Create the database and load the built-in commands if it is empty.
+    Returns the number of commands. Must not print: when called from main.py,
+    stdout is the JSON-RPC channel to Flow Launcher.
+    """
+    os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
+    if drop_existing:
+        for path in (DB_PATH, DB_PATH + "-wal", DB_PATH + "-shm"):
+            if os.path.exists(path):
+                os.remove(path)
 
     con = sqlite3.connect(DB_PATH)
-    con.executescript(SCHEMA)
-    con.commit()
-
-    cur = con.cursor()
-    cur.executemany(
-        "INSERT INTO commands(category, subcategory, title, command, description, tags, is_favorite) "
-        "VALUES (?,?,?,?,?,?,?)",
-        SEED_DATA,
-    )
-    con.commit()
-    count = con.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
-    con.close()
-    print(f"DB ready: {DB_PATH}")
-    print(f"Commands loaded: {count}")
+    try:
+        con.executescript(SCHEMA)
+        if con.execute("SELECT COUNT(*) FROM commands").fetchone()[0] == 0:
+            con.executemany(
+                "INSERT INTO commands(category, subcategory, title, command, description, tags, is_favorite) "
+                "VALUES (?,?,?,?,?,?,?)",
+                SEED_DATA,
+            )
+        con.commit()
+        return con.execute("SELECT COUNT(*) FROM commands").fetchone()[0]
+    finally:
+        con.close()
 
 
 if __name__ == "__main__":
     import sys
-    drop = "--reset" in sys.argv
-    init_db(drop_existing=drop)
+    count = init_db(drop_existing="--reset" in sys.argv)
+    print(f"DB ready: {DB_PATH}")
+    print(f"Commands loaded: {count}")

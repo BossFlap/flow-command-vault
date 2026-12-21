@@ -3,13 +3,13 @@ Command Vault Manager  —  GUI editor for vault.db
 Launch: python manager.py  |  Flow Launcher: cv :manage
 """
 
+import argparse
 import json
-import os
 import sqlite3
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
-DB_PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vault.db")
+from vault_paths import DB_PATH
 
 # ── Palette ───────────────────────────────────────────────────────────────────
 BG        = "#1E1E2E"
@@ -275,9 +275,22 @@ class VaultManager(tk.Tk):
         self.refresh_table()
 
         self.bind("<Control-n>", lambda _: self.cmd_add())
-        self.bind("<Delete>",    lambda _: self.cmd_delete())
-        self.bind("<Return>",    lambda _: self.cmd_edit())
+        self.bind("<Delete>",    lambda e: self._unless_typing(e, self.cmd_delete))
+        self.bind("<Return>",    lambda e: self._unless_typing(e, self.cmd_edit))
         self.bind("<F5>",        lambda _: self.full_refresh())
+
+    @staticmethod
+    def _unless_typing(event, action):
+        """Ignore row shortcuts while a text field (the search box) has focus."""
+        if not isinstance(event.widget, (tk.Entry, tk.Text)):
+            action()
+
+    def edit_by_id(self, cmd_id):
+        """Select a command and open its editor (used by `--edit ID`)."""
+        if self.tree.exists(str(cmd_id)):
+            self.tree.selection_set(str(cmd_id))
+            self.tree.see(str(cmd_id))
+            self.cmd_edit()
 
     # ── Style ────────────────────────────────────────────────────────────────
     def _setup_style(self):
@@ -656,5 +669,11 @@ class VaultManager(tk.Tk):
 
 # ── Entry point ───────────────────────────────────────────────────────────────
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description="Command Vault Manager")
+    parser.add_argument("--edit", type=int, metavar="ID", help="open the editor for this command")
+    args = parser.parse_args()
+
     app = VaultManager()
+    if args.edit:
+        app.after(200, app.edit_by_id, args.edit)
     app.mainloop()

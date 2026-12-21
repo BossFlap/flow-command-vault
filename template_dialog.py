@@ -6,7 +6,7 @@ Usage:
     python template_dialog.py <command_json>
 
 Reads JSON from argv[1]: {"command": "...", "title": "..."}
-Prints filled command to stdout, or exits with code 1 on cancel.
+Prints filled command to stdout, or exits with code 10 on cancel.
 """
 
 import json
@@ -27,7 +27,9 @@ GREEN   = "#A6E3A1"
 RED     = "#F38BA8"
 BORDER  = "#313244"
 
-VAR_PATTERN = re.compile(r"\{([a-zA-Z0-9_]+)\}")
+# Keep in sync with main.py
+VAR_PATTERN = re.compile(r"(?<![%$])\{([a-zA-Z0-9_]+)\}")
+EXIT_CANCELLED = 10
 
 
 def highlight_command(text_widget: tk.Text, command: str):
@@ -174,7 +176,7 @@ if __name__ == "__main__":
 
     filled = run(command, title)
     if filled is None:
-        sys.exit(1)
+        sys.exit(EXIT_CANCELLED)
 
     print(filled, end="")
     sys.exit(0)
