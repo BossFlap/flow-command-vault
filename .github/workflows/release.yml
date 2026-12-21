@@ -47,6 +47,7 @@ jobs:
             template_dialog.py \
             db_init.py \
             vault_paths.py \
+            theme.py \
             requirements.txt \
             README.md \
             LICENSE \

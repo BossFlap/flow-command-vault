@@ -29,7 +29,6 @@ from vault_paths import DATA_DIR, DB_PATH, PLUGIN_DIR, migrate_legacy_db
 # ---------------------------------------------------------------------------
 ICON = "Images/icon.png"
 ICON_STAR = "Images/icon_star.png"
-ICON_TEMPLATE = "Images/icon_template.png"
 
 # Not preceded by % or $, so curl's %{http_code} and shell ${VAR} stay literal.
 VAR_PATTERN = re.compile(r"(?<![%$])\{([a-zA-Z0-9_]+)\}")
@@ -37,12 +36,8 @@ VAR_PATTERN = re.compile(r"(?<![%$])\{([a-zA-Z0-9_]+)\}")
 # Exit code template_dialog.py uses when the user cancels.
 DIALOG_CANCELLED = 10
 
-CATEGORY_PREFIX = {
-    "Cisco":   "[C]",
-    "Linux":   "[L]",
-    "Proxmox": "[P]",
-    "Ansible": "[A]",
-}
+# Categories with their own icon; everything else uses Images/other.png
+CATEGORY_ICONS = ("cisco", "linux", "proxmox", "ansible")
 
 
 # ---------------------------------------------------------------------------
@@ -56,10 +51,8 @@ def _db() -> sqlite3.Connection:
 
 
 def _icon(row) -> str:
-    if row["is_favorite"]:
-        if os.path.exists(os.path.join(PLUGIN_DIR, ICON_STAR)):
-            return ICON_STAR
-    return ICON
+    name = row["category"].lower()
+    return f"Images/{name if name in CATEGORY_ICONS else 'other'}.png"
 
 
 def _db_ready() -> bool:
@@ -183,28 +176,35 @@ def _search(query: str) -> list:
         ).fetchall()
 
 
+def _path(row) -> str:
+    return " \u203a ".join(p for p in (row["category"], row["subcategory"]) if p)
+
+
 def _format_title(row) -> str:
-    cat    = row["category"]
-    sub    = row["subcategory"] or ""
-    title  = row["title"]
-    prefix = CATEGORY_PREFIX.get(cat, f"[{cat[0].upper()}]")
-    fav    = "\u2605 " if row["is_favorite"] else ""
-    if sub:
-        return f"{fav}{prefix}  {sub}  \u203a  {title}"
-    return f"{fav}{prefix}  {title}"
+    return ("\u2605  " if row["is_favorite"] else "") + row["title"]
 
 
 def _format_subtitle(row) -> str:
-    cmd  = row["command"].replace("\n", "  \u21b5  ")  # show newlines as ↵
-    desc = row["description"] or ""
-    has_vars = bool(VAR_PATTERN.search(cmd))
-    hints = []
-    if has_vars:
-        hints.append("\u270e template")       # ✎ template
-    if desc:
-        hints.append(desc)
-    suffix = "   \u00b7   ".join(hints)       # ·
-    return f"{cmd}   {suffix}" if suffix else cmd
+    command = row["command"].replace("\n", " \u21b5 ")
+    return f"{command}   \u00b7   {_path(row)}"
+
+
+def _format_preview(row) -> str:
+    """Text for Flow Launcher's preview panel (F1)."""
+    parts = [row["command"], row["description"], _path(row)]
+    if row["tags"]:
+        parts.append("Tags: " + row["tags"].replace(",", ", "))
+    parts.append("Enter  copy\nCtrl+C  copy as is\n\u2192  more actions")
+    return "\n\n".join(p for p in parts if p)
+
+
+def _action(title: str, subtitle: str, icon: str, method: str, *params, keep_open: bool = False) -> dict:
+    return {
+        "Title": title,
+        "SubTitle": subtitle,
+        "IcoPath": icon,
+        "JsonRPCAction": {"method": method, "parameters": list(params), "dontHideAfterAction": keep_open},
+    }
 
 
 def _set_clipboard(text: str) -> None:
@@ -366,6 +366,12 @@ class CommandVault(FlowLauncher):
                     "Title": _format_title(r),
                     "SubTitle": _format_subtitle(r),
                     "IcoPath": _icon(r),
+                    # What Ctrl+C copies. Without it Flow Launcher copies the subtitle.
+                    "CopyText": r["command"],
+                    "Preview": {
+                        "PreviewImagePath": os.path.join(PLUGIN_DIR, _icon(r)),
+                        "Description": _format_preview(r),
+                    },
                     "JsonRPCAction": {
                         "method": "copy_command",
                         "parameters": [r["id"], r["title"]],
@@ -389,51 +395,27 @@ class CommandVault(FlowLauncher):
         if not row:
             return []
 
-        fav_label = "\u2605  Remove from favorites" if row["is_favorite"] else "\u2606  Add to favorites"
-        cmd_preview = row["command"][:80] + ("…" if len(row["command"]) > 80 else "")
+        command, title, icon = row["command"], row["title"], _icon(row)
+        one_line = command.replace("\n", " \u21b5 ")
+        lines = [line.strip() for line in command.splitlines() if line.strip()]
 
-        return [
-            {
-                "Title": "Copy command",
-                "SubTitle": cmd_preview,
-                "IcoPath": ICON,
-                "JsonRPCAction": {
-                    "method": "copy_command",
-                    "parameters": [cmd_id, row["title"]],
-                    "dontHideAfterAction": False,
-                },
-            },
-            {
-                "Title": fav_label,
-                "SubTitle": "Favorites appear first on empty query",
-                "IcoPath": ICON_STAR,
-                "JsonRPCAction": {
-                    "method": "toggle_favorite",
-                    "parameters": [cmd_id],
-                    "dontHideAfterAction": True,
-                },
-            },
-            {
-                "Title": "\u270e  Edit in Manager",
-                "SubTitle": "Open the GUI editor for this command",
-                "IcoPath": ICON,
-                "JsonRPCAction": {
-                    "method": "open_manager",
-                    "parameters": [cmd_id],
-                    "dontHideAfterAction": True,
-                },
-            },
-            {
-                "Title": "\ud83d\udcc2  Open vault folder",
-                "SubTitle": DATA_DIR,
-                "IcoPath": ICON,
-                "JsonRPCAction": {
-                    "method": "open_vault_folder",
-                    "parameters": [],
-                    "dontHideAfterAction": True,
-                },
-            },
+        if VAR_PATTERN.search(command):
+            menu = [
+                _action("Fill in and copy", one_line, icon, "copy_command", cmd_id, title),
+                _action("Copy without filling in", one_line, icon, "copy_text", command),
+            ]
+        else:
+            menu = [_action("Copy command", one_line, icon, "copy_command", cmd_id, title)]
+        if len(lines) > 1:
+            menu += [_action(f"Copy line {i}", line, icon, "copy_line", cmd_id, i - 1)
+                     for i, line in enumerate(lines, 1)]
+        menu += [
+            _action("Remove from favorites" if row["is_favorite"] else "Add to favorites",
+                    "Favorites are listed first", ICON_STAR, "toggle_favorite", cmd_id, keep_open=True),
+            _action("Edit in Manager", "Change this command", ICON, "open_manager", cmd_id),
+            _action("Open vault folder", DATA_DIR, ICON, "open_vault_folder"),
         ]
+        return menu
 
     # ---- Actions -----------------------------------------------------------
 
@@ -444,12 +426,30 @@ class CommandVault(FlowLauncher):
             ).fetchone()
         if not row:
             return
-        cmd, filled = _expand_template(row["command"], title)
+        self._copy(row["command"], title)
+
+    def copy_line(self, cmd_id: int, index: int) -> None:
+        """Copy one line of a multi-line command, asking only for its own variables."""
+        with _db() as con:
+            row = con.execute("SELECT title, command FROM commands WHERE id = ?", (cmd_id,)).fetchone()
+        lines = [line.strip() for line in row["command"].splitlines() if line.strip()] if row else []
+        if index < len(lines):
+            self._copy(lines[index], row["title"])
+
+    def copy_text(self, text: str) -> None:
+        _set_clipboard(text)
+        self._copied(text)
+
+    def _copy(self, command: str, title: str) -> None:
+        cmd, filled = _expand_template(command, title)
         if cmd is None:
             return
         _set_clipboard(cmd)
-        short = cmd if len(cmd) <= 60 else cmd[:57] + "\u2026"
-        _notify("\u2713  Copied!" if filled else "Copied with {variables} not filled in", short)
+        self._copied(cmd, "\u2713  Copied!" if filled else "Copied with {variables} not filled in")
+
+    @staticmethod
+    def _copied(text: str, message: str = "\u2713  Copied!") -> None:
+        _notify(message, text if len(text) <= 60 else text[:57] + "\u2026")
 
     def toggle_favorite(self, cmd_id: int) -> None:
         _toggle_favorite(cmd_id)

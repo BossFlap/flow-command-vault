@@ -10,7 +10,7 @@ Press your hotkey, type a keyword, and instantly find and copy commands for Cisc
 - **Full-text search** — FTS5 searches title, command, description, and tags simultaneously
 - **Favorites** — star frequently used commands, they appear first when the query is empty
 - **Template variables** — commands like `show interfaces {iface}` prompt for values before copying
-- **Copy on Enter** — command lands in clipboard immediately
+- **Quick copy** — Enter, Ctrl+C or a single line, all from the keyboard
 - **GUI Manager** — built-in editor to add, edit, duplicate and delete commands (`cv :manage`)
 - **Context menu** — toggle favorite, copy, open vault folder
 - **SQLite backend** — fully editable database, version-controllable, no cloud dependency
@@ -28,7 +28,7 @@ Press your hotkey, type a keyword, and instantly find and copy commands for Cisc
 
 ### From GitHub Release (recommended)
 
-1. Download `CommandVault-1.1.3.zip` from [Releases](https://github.com/BossFlap/flow-command-vault/releases)
+1. Download `CommandVault-1.2.0.zip` from [Releases](https://github.com/BossFlap/flow-command-vault/releases)
 2. Extract the folder to `%APPDATA%\FlowLauncher\Plugins\`
 3. Restart Flow Launcher
 4. Type `cv :init` in Flow Launcher and press **Enter** to create the database and load all built-in commands
@@ -39,8 +39,8 @@ Press your hotkey, type a keyword, and instantly find and copy commands for Cisc
 git clone https://github.com/BossFlap/flow-command-vault
 cd flow-command-vault
 
-xcopy /E /I . "%APPDATA%\FlowLauncher\Plugins\CommandVault-1.1.3"
-cd "%APPDATA%\FlowLauncher\Plugins\CommandVault-1.1.3"
+xcopy /E /I . "%APPDATA%\FlowLauncher\Plugins\CommandVault-1.2.0"
+cd "%APPDATA%\FlowLauncher\Plugins\CommandVault-1.2.0"
 
 pip install -r requirements.txt
 ```
@@ -51,7 +51,7 @@ Then restart Flow Launcher and type `cv :init` to initialize the database.
 
 Older versions stored your commands inside the plugin folder, which Flow Launcher deletes when it updates a plugin. **Before updating, open `cv :manage` and use Export**, then run `cv :init` and Import afterwards (the import adds to the built-in commands, so delete duplicates or export only your own).
 
-From 1.1.3 on, `vault.db` lives in `%APPDATA%\FlowLauncher\Settings\Plugins\Command Vault\` and survives updates.
+From 1.2.0 on, `vault.db` lives in `%APPDATA%\FlowLauncher\Settings\Plugins\Command Vault\` and survives updates.
 
 ## Usage
 
@@ -68,8 +68,22 @@ From 1.1.3 on, `vault.db` lives in `%APPDATA%\FlowLauncher\Settings\Plugins\Comm
 
 Every word must match, so more words narrow the search.
 
-**Enter** → copies command to clipboard
-**Ctrl+O** → context menu (favorite, copy, open folder)
+| Key | Action |
+|-----|--------|
+| `Enter` | Copy the command, asking for template values first |
+| `Ctrl+C` | Copy the command as is, without asking |
+| `→` or `Shift+Enter` | More actions: copy a single line, copy without filling in, favorite, edit |
+| `F1` | Preview the full command, description and tags |
+
+### Open it with one hotkey
+
+To jump straight into your vault from anywhere, like 1Password's Quick Access:
+
+1. Open Flow Launcher **Settings → Hotkey → Custom Query Hotkeys** and add one
+2. Pick a hotkey, for example `Ctrl+Alt+V`
+3. Enter `cv ` as the query (with the space at the end)
+
+Then: hotkey, type a few letters, `Enter`.
 
 ### Template variables
 
@@ -87,10 +101,17 @@ Press **Esc** to cancel without copying. `%{name}` and `${name}` are left alone,
 
 Type `cv :manage` in Flow Launcher to open the built-in editor:
 
-- Add, edit, duplicate and delete commands
-- Search and filter by category
-- Toggle favorites
-- Keyboard shortcuts: `Ctrl+N` add, `Enter` edit, `Del` delete
+- Search as you type, move with the arrow keys, press `Enter` to copy
+- Add, edit, duplicate, delete and favorite commands
+- Import and export as JSON
+
+| Key | Action |
+|-----|--------|
+| `Enter` or double-click | Copy, asking for template values first |
+| `Ctrl+C` | Copy as is |
+| `Ctrl+N` / `Ctrl+E` / `Ctrl+D` | New / edit / duplicate |
+| `Del` | Delete (when the list has focus) |
+| `Ctrl+F` / `Esc` | Jump to search / clear it |
 
 ## Built-in categories
 

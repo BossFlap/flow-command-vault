@@ -10,7 +10,7 @@ import tempfile
 import unittest
 
 REPO = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-SOURCES = ("main.py", "manager.py", "template_dialog.py", "db_init.py", "vault_paths.py", "plugin.json")
+SOURCES = ("main.py", "manager.py", "template_dialog.py", "db_init.py", "vault_paths.py", "theme.py", "plugin.json")
 
 
 class PluginTest(unittest.TestCase):
@@ -20,7 +20,7 @@ class PluginTest(unittest.TestCase):
         self.root = tempfile.mkdtemp()
         self.addCleanup(shutil.rmtree, self.root)
         os.makedirs(os.path.join(self.root, "Settings"))
-        self.plugin = self.install("1.1.3")
+        self.plugin = self.install("1.2.0")
         self.db = os.path.join(self.root, "Settings", "Plugins", "Command Vault", "vault.db")
 
     def install(self, version):
@@ -67,7 +67,7 @@ class PluginTest(unittest.TestCase):
     def test_commands_survive_update(self):
         self.rpc("run_init")
         self.add(self.db, "keepme")
-        new = self.install("1.1.4")
+        new = self.install("1.2.1")
         shutil.rmtree(self.plugin)
         self.assertIn("keepme", self.rpc("query", "keepme", plugin=new)["result"][0]["Title"])
 
@@ -92,7 +92,7 @@ class PluginTest(unittest.TestCase):
         for query in ("cisco trunk", "trunk cisco", "cis tru", "cat:cisco trunk"):
             results = self.rpc("query", query)["result"]
             self.assertTrue(0 < len(results) < 10, query)
-            self.assertTrue(all(r["Title"].lstrip("\u2605 ").startswith("[C]") for r in results), query)
+            self.assertEqual({r["IcoPath"] for r in results}, {"Images/cisco.png"}, query)
         self.assertEqual(self.titles("cisco proxmox"), ["No commands found"])
 
     def test_odd_queries_do_not_crash(self):
@@ -100,7 +100,7 @@ class PluginTest(unittest.TestCase):
         for query in ('"', 'a"b', "-", "*", "ssh -", "/var/log", "a:b", "%"):
             self.rpc("query", query)
 
-    def copy(self, command, prelude):
+    def copy(self, command, prelude, method="copy_command", arg="t"):
         self.rpc("run_init")
         cmd_id = self.add(self.db, "t", command)
         clip = os.path.join(self.root, "clip.txt")
@@ -112,7 +112,7 @@ class PluginTest(unittest.TestCase):
             f"{prelude}\n"
             "sp.Popen = Clip"
         )
-        msg = self.rpc("copy_command", cmd_id, "t", prelude=fake)
+        msg = self.rpc(method, cmd_id, arg, prelude=fake)
         if not os.path.exists(clip):
             return msg, None
         with open(clip, "rb") as f:
@@ -142,11 +142,44 @@ class PluginTest(unittest.TestCase):
         for command in ("curl -w '%{http_code}'", "echo ${HOME}"):
             self.assertEqual(self.copy(command, "sp.run = None")[1], command)
 
+    def test_ctrl_c_copies_only_the_command(self):
+        self.rpc("run_init")
+        result = self.rpc("query", "vlan brief")["result"][0]
+        self.assertEqual(result["CopyText"], "show vlan brief")
+        self.assertIn("List all VLANs", result["Preview"]["Description"])
+
+    def test_every_icon_exists(self):
+        self.rpc("run_init")
+        custom = self.add(self.db, "zzcustom")
+        used = {"Images/icon.png"}
+        for query in ("cat:cisco", "cat:linux", "cat:proxmox", "cat:ansible", "zzcustom"):
+            used |= {r["IcoPath"] for r in self.rpc("query", query)["result"]}
+        used |= {r["IcoPath"] for r in self.rpc("context_menu", custom)["result"]}
+        self.assertEqual(len(used), 7)
+        for icon in used:
+            self.assertTrue(os.path.exists(os.path.join(REPO, icon)), icon)
+
+    def menu(self, command):
+        self.rpc("run_init")
+        cmd_id = self.add(self.db, "t", command)
+        return {m["Title"]: m["JsonRPCAction"] for m in self.rpc("context_menu", cmd_id)["result"]}
+
+    def test_menu_offers_single_lines_and_unfilled_copy(self):
+        menu = self.menu("interface {iface}\n no shutdown")
+        self.assertEqual(menu["Copy line 2"]["parameters"][1], 1)
+        self.assertEqual(menu["Copy without filling in"]["parameters"], ["interface {iface}\n no shutdown"])
+        self.assertNotIn("Copy command", menu)
+        self.assertEqual([t for t in self.menu("uptime") if t.startswith("Copy")], ["Copy command"])
+
+    def test_copy_line(self):
+        command = "interface {iface}\n no shutdown"
+        self.assertEqual(self.copy(command, "sp.run = None", "copy_line", 1)[1], "no shutdown")
+
     def test_context_menu_passes_command_to_manager(self):
         self.rpc("run_init")
         menu = self.rpc("context_menu", 5)["result"]
         action = next(m["JsonRPCAction"] for m in menu if "Edit in Manager" in m["Title"])
-        self.assertEqual(action, {"method": "open_manager", "parameters": [5], "dontHideAfterAction": True})
+        self.assertEqual(action, {"method": "open_manager", "parameters": [5], "dontHideAfterAction": False})
 
 
 if __name__ == "__main__":
